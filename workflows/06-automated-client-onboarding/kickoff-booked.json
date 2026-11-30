@@ -1,0 +1,763 @@
+{
+  "name": "Second Wind – Kickoff booked",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "second-wind-kickoff",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.2,
+      "position": [
+        16,
+        -192
+      ],
+      "id": "52a0aafd-2940-498b-83db-8bb67c0f534b",
+      "name": "Cal.com kickoff"
+    },
+    {
+      "parameters": {
+        "jsCode": "const body = $input.first().json.body ?? $input.first().json;\nconst p = body.payload ?? {};\nif (body.triggerEvent !== 'BOOKING_CREATED') return [];\n\nconst email = (p.attendees?.[0]?.email || p.responses?.email?.value || '').trim().toLowerCase();\nif (!email) return [];\n\nreturn [{ json: {\n  email,\n  start_time: p.startTime,\n  when: new Date(p.startTime).toLocaleString('en-GB', {\n    timeZone: 'Europe/London', weekday: 'long', day: 'numeric', month: 'long',\n    hour: 'numeric', minute: '2-digit', hour12: true }),\n  meet_link: p.metadata?.videoCallUrl || p.location || ''\n}}];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        240,
+        -192
+      ],
+      "id": "e825cd23-9a38-40cc-a723-399d7a4cf514",
+      "name": "Read booking"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "update clients set status = 'kickoff_booked', kickoff_at = $2\nwhere lower(email) = $1 and status in ('intake_done', 'kickoff_booked', 'ready')\nreturning id, first_name, full_name, email, airtable_record_id, health_flag, programme_start;",
+        "options": {
+          "queryReplacement": "={{ [ $json.email, $json.start_time ] }}"
+        }
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.8,
+      "position": [
+        464,
+        -192
+      ],
+      "id": "8059fc4e-3274-4ac6-bd49-7b1e0454ef86",
+      "name": "Mark kickoff booked",
+      "credentials": {
+        "postgres": {
+          "id": "",
+          "name": "Postgres – Second Wind"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 4
+          },
+          "conditions": [
+            {
+              "id": "5b9f8771-3e2b-401a-9dff-b57d4c92097e",
+              "leftValue": "={{ $json.id }}",
+              "rightValue": "",
+              "operator": {
+                "type": "string",
+                "operation": "exists",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.filter",
+      "typeVersion": 2.4,
+      "position": [
+        688,
+        -192
+      ],
+      "id": "2eac4875-82cb-4167-9120-e20241da21c9",
+      "name": "Our client?"
+    },
+    {
+      "parameters": {
+        "operation": "update",
+        "base": {
+          "__rl": true,
+          "value": "YOUR_AIRTABLE_BASE_ID",
+          "mode": "list",
+          "cachedResultName": "Second Wind – Clients",
+          "cachedResultUrl": "https://airtable.com/YOUR_AIRTABLE_BASE_ID"
+        },
+        "table": {
+          "__rl": true,
+          "value": "YOUR_CLIENTS_TABLE_ID",
+          "mode": "list",
+          "cachedResultName": "Clients",
+          "cachedResultUrl": "https://airtable.com/YOUR_AIRTABLE_BASE_ID/YOUR_CLIENTS_TABLE_ID"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "id": "={{ $json.airtable_record_id }}",
+            "Status": "Kickoff booked",
+            "Kickoff call": "={{ $('Read booking').first().json.start_time }}"
+          },
+          "matchingColumns": [
+            "id"
+          ],
+          "schema": [
+            {
+              "id": "id",
+              "displayName": "id",
+              "required": false,
+              "defaultMatch": true,
+              "display": true,
+              "type": "string",
+              "readOnly": true,
+              "removed": false
+            },
+            {
+              "id": "Name",
+              "displayName": "Name",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": true
+            },
+            {
+              "id": "Status",
+              "displayName": "Status",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "options",
+              "options": [
+                {
+                  "name": "Paid",
+                  "value": "Paid"
+                },
+                {
+                  "name": "Welcome sent",
+                  "value": "Welcome sent"
+                },
+                {
+                  "name": "Intake done ",
+                  "value": "Intake done "
+                },
+                {
+                  "name": "Kickoff booked",
+                  "value": "Kickoff booked"
+                },
+                {
+                  "name": " Ready",
+                  "value": " Ready"
+                }
+              ],
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "Email",
+              "displayName": "Email",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": true
+            },
+            {
+              "id": "Phone",
+              "displayName": "Phone",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": true
+            },
+            {
+              "id": "Programme start",
+              "displayName": "Programme start",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "dateTime",
+              "readOnly": false,
+              "removed": true
+            },
+            {
+              "id": "Programme end",
+              "displayName": "Programme end",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "dateTime",
+              "readOnly": false,
+              "removed": true
+            },
+            {
+              "id": "Paid",
+              "displayName": "Paid",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "number",
+              "readOnly": false,
+              "removed": true
+            },
+            {
+              "id": "Health flag",
+              "displayName": "Health flag",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "boolean",
+              "readOnly": false,
+              "removed": true
+            },
+            {
+              "id": "Kickoff call",
+              "displayName": "Kickoff call",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "dateTime",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "Client brief",
+              "displayName": "Client brief",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": true
+            },
+            {
+              "id": "Supabase ID",
+              "displayName": "Supabase ID",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "number",
+              "readOnly": false,
+              "removed": true
+            },
+            {
+              "id": "Session",
+              "displayName": "Session",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "array",
+              "readOnly": false,
+              "removed": true
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {
+          "typecast": true
+        }
+      },
+      "type": "n8n-nodes-base.airtable",
+      "typeVersion": 2.2,
+      "position": [
+        912,
+        -192
+      ],
+      "id": "fa3bc7e6-0040-4b96-a2fa-9c518052e3cc",
+      "name": "Airtable: Kickoff booked",
+      "credentials": {
+        "airtableTokenApi": {
+          "id": "",
+          "name": "Airtable – Second Wind"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "select c.id, c.full_name, c.first_name,\n       to_char(c.programme_start, 'FMDay FMDD FMMonth YYYY') as programme_start,\n       to_char(c.kickoff_at at time zone 'Europe/London', 'FMDay FMDD FMMonth, HH24:MI') as kickoff_at,\n       c.health_flag, c.schedule,\n       i.answers, i.health_screening,\n       l.stage, l.goal as whatsapp_goal, l.timing, l.budget\nfrom clients c\nleft join lateral (\n  select answers, health_screening from intake_answers\n  where client_id = c.id order by created_at desc limit 1\n) i on true\nleft join leads l on l.phone = c.phone\nwhere c.id = $1;",
+        "options": {
+          "queryReplacement": "={{ $('Mark kickoff booked').first().json.id }}"
+        }
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.8,
+      "position": [
+        1136,
+        -192
+      ],
+      "id": "6952cc6f-06c8-48c1-aa60-19114d9160ff",
+      "name": "Gather client info",
+      "credentials": {
+        "postgres": {
+          "id": "",
+          "name": "Postgres – Second Wind"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "modelId": {
+          "__rl": true,
+          "value": "gpt-4o-mini",
+          "mode": "list",
+          "cachedResultName": "GPT-4O-MINI"
+        },
+        "responses": {
+          "values": [
+            {
+              "role": "system",
+              "content": "You write short kickoff-call briefs for Claire Bennett, a UK online strength coach for women in perimenopause and menopause. Claire is a coach, not a doctor.\n\nWrite in plain British English, under 250 words, with these headings:\n1. Snapshot (one line: name, stage, start date, kickoff date)\n2. Her goal, in her words\n3. Training set-up (where, days per week, equipment)\n4. What's got in the way before\n5. Health: to discuss on the call (list each \"Yes\" answer and her notes; if none, say \"No flags\")\n6. Three questions Claire could ask on the call\n\nRules: use only the data given. Never give medical advice, never diagnose, and never suggest exercises for a health condition. For any health flag, write \"discuss on the call and consider GP clearance\". No markdown symbols like ** or #; use the numbered headings as plain text."
+            },
+            {
+              "content": "={{ JSON.stringify($json, null, 2) }}"
+            }
+          ]
+        },
+        "builtInTools": {},
+        "options": {
+          "temperature": 0.3
+        }
+      },
+      "type": "@n8n/n8n-nodes-langchain.openAi",
+      "typeVersion": 2.3,
+      "position": [
+        1360,
+        -192
+      ],
+      "id": "b200a4fa-886f-4176-a953-934521775acf",
+      "name": "Write client brief",
+      "credentials": {
+        "openAiApi": {
+          "id": "",
+          "name": "OpenAI account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const j = $input.first().json;\nconst brief = j.message?.content ?? j.output?.[0]?.content?.[0]?.text ?? j.text ?? j.content ?? '';\nreturn [{ json: { brief } }];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1712,
+        -192
+      ],
+      "id": "0eb0b539-8d1e-4128-8d47-2a657b0d6429",
+      "name": "Brief text"
+    },
+    {
+      "parameters": {
+        "sendTo": "you@example.com",
+        "subject": "=Kickoff brief: {{ $('Gather client info').first().json.full_name }}, {{ $('Read booking').first().json.when }}",
+        "message": "=<div style=\"font-family:Arial,sans-serif;max-width:600px;line-height:1.6;color:#13232f\"> <p><b>Kickoff call:</b> {{ $('Read booking').first().json.when }} (UK time)</p> <div style=\"white-space:pre-wrap\">{{ $json.brief }}</div> <p style=\"font-size:12px;color:#8a979e\">Written by AI from her intake form and WhatsApp answers. Please check anything health-related with her directly.</p> </div>",
+        "options": {
+          "appendAttribution": false,
+          "senderName": "Second Wind Automations"
+        }
+      },
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.2,
+      "position": [
+        1936,
+        -192
+      ],
+      "id": "e87f0f2f-9c7a-46af-bb6d-144fb88a366e",
+      "name": "Email Claire the brief",
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "",
+          "name": "Gmail account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "update clients set status = 'ready', brief_sent_at = now() where id = $1;",
+        "options": {
+          "queryReplacement": "={{ $('Mark kickoff booked').first().json.id }}"
+        }
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.8,
+      "position": [
+        2160,
+        -192
+      ],
+      "id": "f786ab6f-7915-4e50-801f-609bc4141517",
+      "name": "Mark ready",
+      "credentials": {
+        "postgres": {
+          "id": "",
+          "name": "Postgres – Second Wind"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "update",
+        "base": {
+          "__rl": true,
+          "value": "YOUR_AIRTABLE_BASE_ID",
+          "mode": "list",
+          "cachedResultName": "Second Wind – Clients",
+          "cachedResultUrl": "https://airtable.com/YOUR_AIRTABLE_BASE_ID"
+        },
+        "table": {
+          "__rl": true,
+          "value": "YOUR_CLIENTS_TABLE_ID",
+          "mode": "list",
+          "cachedResultName": "Clients",
+          "cachedResultUrl": "https://airtable.com/YOUR_AIRTABLE_BASE_ID/YOUR_CLIENTS_TABLE_ID"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "id": "={{ $('Mark kickoff booked').first().json.airtable_record_id }}",
+            "Client brief": "={{ $('Brief text').first().json.brief }}",
+            "Status": " Ready"
+          },
+          "matchingColumns": [
+            "id"
+          ],
+          "schema": [
+            {
+              "id": "id",
+              "displayName": "id",
+              "required": false,
+              "defaultMatch": true,
+              "display": true,
+              "type": "string",
+              "readOnly": true,
+              "removed": false
+            },
+            {
+              "id": "Name",
+              "displayName": "Name",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": true
+            },
+            {
+              "id": "Status",
+              "displayName": "Status",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "options",
+              "options": [
+                {
+                  "name": "Paid",
+                  "value": "Paid"
+                },
+                {
+                  "name": "Welcome sent",
+                  "value": "Welcome sent"
+                },
+                {
+                  "name": "Intake done ",
+                  "value": "Intake done "
+                },
+                {
+                  "name": "Kickoff booked",
+                  "value": "Kickoff booked"
+                },
+                {
+                  "name": " Ready",
+                  "value": " Ready"
+                }
+              ],
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "Email",
+              "displayName": "Email",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": true
+            },
+            {
+              "id": "Phone",
+              "displayName": "Phone",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": true
+            },
+            {
+              "id": "Programme start",
+              "displayName": "Programme start",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "dateTime",
+              "readOnly": false,
+              "removed": true
+            },
+            {
+              "id": "Programme end",
+              "displayName": "Programme end",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "dateTime",
+              "readOnly": false,
+              "removed": true
+            },
+            {
+              "id": "Paid",
+              "displayName": "Paid",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "number",
+              "readOnly": false,
+              "removed": true
+            },
+            {
+              "id": "Health flag",
+              "displayName": "Health flag",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "boolean",
+              "readOnly": false,
+              "removed": true
+            },
+            {
+              "id": "Kickoff call",
+              "displayName": "Kickoff call",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "dateTime",
+              "readOnly": false,
+              "removed": true
+            },
+            {
+              "id": "Client brief",
+              "displayName": "Client brief",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "Supabase ID",
+              "displayName": "Supabase ID",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "number",
+              "readOnly": false,
+              "removed": true
+            },
+            {
+              "id": "Session",
+              "displayName": "Session",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "array",
+              "readOnly": false,
+              "removed": true
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {
+          "typecast": true
+        }
+      },
+      "type": "n8n-nodes-base.airtable",
+      "typeVersion": 2.2,
+      "position": [
+        2384,
+        -192
+      ],
+      "id": "1e6c01ca-b5f3-44a0-a1e7-7f22c7904967",
+      "name": "Airtable: Ready",
+      "credentials": {
+        "airtableTokenApi": {
+          "id": "",
+          "name": "Airtable – Second Wind"
+        }
+      }
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Cal.com kickoff": {
+      "main": [
+        [
+          {
+            "node": "Read booking",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read booking": {
+      "main": [
+        [
+          {
+            "node": "Mark kickoff booked",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Mark kickoff booked": {
+      "main": [
+        [
+          {
+            "node": "Our client?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Our client?": {
+      "main": [
+        [
+          {
+            "node": "Airtable: Kickoff booked",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Airtable: Kickoff booked": {
+      "main": [
+        [
+          {
+            "node": "Gather client info",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Gather client info": {
+      "main": [
+        [
+          {
+            "node": "Write client brief",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Write client brief": {
+      "main": [
+        [
+          {
+            "node": "Brief text",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Brief text": {
+      "main": [
+        [
+          {
+            "node": "Email Claire the brief",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Email Claire the brief": {
+      "main": [
+        [
+          {
+            "node": "Mark ready",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Mark ready": {
+      "main": [
+        [
+          {
+            "node": "Airtable: Ready",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate"
+  },
+  "nodeGroups": [],
+  "tags": []
+}

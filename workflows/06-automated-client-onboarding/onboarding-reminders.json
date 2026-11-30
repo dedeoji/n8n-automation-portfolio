@@ -1,0 +1,147 @@
+{
+  "name": "Second Wind – Onboarding reminders",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "hours"
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.4,
+      "position": [
+        0,
+        0
+      ],
+      "id": "51853603-5b07-4aa4-b21f-cd6d5c52a903",
+      "name": "Every hour"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "update clients set reminder_sent_at = now()\nwhere reminder_sent_at is null\n  and (\n    (status = 'welcome_sent' and paid_at < now() - interval '48 hours')\n    or (status = 'intake_done' and intake_completed_at < now() - interval '48 hours')\n  )\n   and extract(hour from now() at time zone 'Europe/London') between 9 and 19 \nreturning id, first_name, full_name, email, status, intake_token;",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.8,
+      "position": [
+        224,
+        0
+      ],
+      "id": "1b2159a0-1ffd-44b7-b625-59fd96b6b55c",
+      "name": "Find stuck clients",
+      "credentials": {
+        "postgres": {
+          "id": "",
+          "name": "Postgres – Second Wind"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 4
+          },
+          "conditions": [
+            {
+              "id": "c9469843-bf4e-4255-a584-f6ff166feff1",
+              "leftValue": "={{ $json.id }}",
+              "rightValue": "",
+              "operator": {
+                "type": "string",
+                "operation": "exists",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.filter",
+      "typeVersion": 2.4,
+      "position": [
+        448,
+        0
+      ],
+      "id": "5223ba13-0dd7-48a1-a552-97dd1a04f754",
+      "name": "Anyone?"
+    },
+    {
+      "parameters": {
+        "sendTo": "={{ $json.email }}",
+        "subject": "={{ $json.status === 'welcome_sent' ? 'Quick reminder: your Strong Again welcome form' : 'Quick reminder: book your kickoff call' }}",
+        "message": "=<div style=\"font-family:Arial,sans-serif;max-width:560px;color:#13232f;line-height:1.6\"> <p>Hi {{ $json.first_name }},</p> {{ $json.status === 'welcome_sent'   ? '<p>Just a gentle nudge: your welcome form is still waiting. It takes about 10 minutes and helps me plan your programme around you.</p><p><a href=\"https://your-n8n-domain.example.com/form/second-wind-intake?token=' + $json.intake_token + '\" style=\"background:#e0913a;color:#fff;padding:12px 22px;border-radius:999px;text-decoration:none;font-weight:bold\">Fill in my welcome form</a></p>'   : '<p>Thanks again for your welcome form. The last step is booking our kickoff call, so we can set up your plan together.</p><p><a href=\"https://cal.com/YOUR_CAL_USERNAME/kickoff?name=' + encodeURIComponent($json.full_name) + '&email=' + encodeURIComponent($json.email) + '\" style=\"background:#e0913a;color:#fff;padding:12px 22px;border-radius:999px;text-decoration:none;font-weight:bold\">Book my kickoff call</a></p>' }} <p>No rush, and just reply if anything's unclear.<br>Claire</p> </div>",
+        "options": {
+          "appendAttribution": false,
+          "senderName": "Claire at Second Wind Coaching"
+        }
+      },
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.2,
+      "position": [
+        640,
+        0
+      ],
+      "id": "7ce52eb9-c5cf-4169-bf5d-c76d6bd8f070",
+      "name": "Send reminder",
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "",
+          "name": "Gmail account"
+        }
+      }
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Every hour": {
+      "main": [
+        [
+          {
+            "node": "Find stuck clients",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Find stuck clients": {
+      "main": [
+        [
+          {
+            "node": "Anyone?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Anyone?": {
+      "main": [
+        [
+          {
+            "node": "Send reminder",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate"
+  },
+  "nodeGroups": [],
+  "tags": []
+}

@@ -1,6 +1,6 @@
 # n8n Automation Portfolio
 
-Automations that give online coaches and course creators their time back: answering students 24/7, replying to leads in seconds, and keeping content going out while they focus on clients.
+Automations that give online coaches and course creators their time back: onboarding new clients automatically, answering students 24/7, replying to leads in seconds, and keeping content going out while they focus on clients.
 
 Every project here is a real, tested build: the problem, what I built, and the n8n workflows behind it, ready to import.
 
@@ -17,6 +17,7 @@ Every project here is a real, tested build: the problem, what I built, and the n
 | 03 | [AI Content Repurposing Agent](workflows/03-content-repurposing-agent) | Turns one masterclass transcript into a week of LinkedIn, Facebook and Instagram posts in the coach's own voice, waiting for approval. | n8n Forms, OpenAI (GPT-4o), Google Sheets |
 | 04 | [Multi-Channel AI Support Agent](workflows/04-multichannel-support-agent) | One AI agent answering website chat, email and WhatsApp (including voice notes) from the same knowledge, with escalation to a human. | n8n, OpenAI, WhatsApp Cloud API, Gmail, Google Sheets |
 | 05 | [Social Media Content Scheduler](workflows/05-social-media-scheduler) | Publishes approved posts from a Google Sheet to LinkedIn, Facebook and Instagram on schedule, logs every result and alerts on failures. | n8n, Google Sheets, LinkedIn API, Meta Graph API, Telegram |
+| 06 | [Automated Client Onboarding](workflows/06-automated-client-onboarding) | From a Stripe payment to the kickoff call: plans the programme around UK bank holidays, sends the welcome pack and intake form, flags health answers to the coach, and writes an AI brief before the call. | n8n, Stripe, Python, Supabase (Postgres), Airtable, Cal.com, OpenAI, Gmail |
 
 The businesses in the demos (Second Wind Coaching, Kestrel Coach Academy, Tillstone) are fictional. The workflows, integrations and tests are real.
 
@@ -35,6 +36,6 @@ All credentials, account IDs, phone numbers and email addresses have been remove
 
 ## About me
 
-I'm Samuel Oji, an AI automation specialist. I build AI agents and automations for online coaches and course creators, mostly in n8n, with JavaScript, SQL and Postgres (Supabase), OpenAI, the WhatsApp Cloud API and Docker.
+I'm Samuel Oji, an AI automation specialist. I build AI agents and automations for online coaches and course creators, mostly in n8n, with JavaScript, Python, SQL and Postgres (Supabase), OpenAI, the WhatsApp Cloud API and Docker.
 
 Want something like this for your business? [Book a free automation audit](https://samueloji.netlify.app).
