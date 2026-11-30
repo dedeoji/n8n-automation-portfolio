@@ -1,0 +1,892 @@
+{
+  "name": "Second Wind – New client onboarding",
+  "nodes": [
+    {
+      "parameters": {
+        "events": [
+          "checkout.session.completed"
+        ]
+      },
+      "type": "n8n-nodes-base.stripeTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        0
+      ],
+      "id": "658e8983-76e6-490f-902c-6d7072c5bcba",
+      "name": "Payment received",
+      "credentials": {
+        "stripeApi": {
+          "id": "",
+          "name": "Stripe – Second Wind (test)"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "language": "pythonNative",
+        "pythonCode": "import datetime\nimport secrets\nfrom zoneinfo import ZoneInfo\n\nUK = ZoneInfo(\"Europe/London\")\nDAY = datetime.timedelta(days=1)\n\n# England & Wales bank holidays (update each year)\nBANK_HOLIDAYS = {\n    \"2026-12-25\": \"Christmas Day\", \"2026-12-28\": \"Boxing Day (substitute)\",\n    \"2027-01-01\": \"New Year's Day\", \"2027-03-26\": \"Good Friday\", \"2027-03-29\": \"Easter Monday\",\n    \"2027-05-03\": \"Early May bank holiday\", \"2027-05-31\": \"Spring bank holiday\",\n    \"2027-08-30\": \"Summer bank holiday\", \"2027-12-27\": \"Christmas Day (substitute)\",\n    \"2027-12-28\": \"Boxing Day (substitute)\",\n}\n\ndef is_working_day(d):\n    return d.weekday() < 5 and d.isoformat() not in BANK_HOLIDAYS\n\ndef move(d, step):\n    while not is_working_day(d):\n        d += step\n    return d\n\ndef first_monday(year, month):\n    d = datetime.date(year, month, 1)\n    return d + datetime.timedelta(days=(7 - d.weekday()) % 7)\n\ndef next_month(d):\n    return (d.year + 1, 1) if d.month == 12 else (d.year, d.month + 1)\n\nout = []\nfor item in _items:\n    event = item[\"json\"]\n    s = (event.get(\"data\") or {}).get(\"object\") or event\n    if s.get(\"payment_status\") != \"paid\":\n        continue  # only onboard paid checkouts\n\n    cd = s.get(\"customer_details\") or {}\n    phone_raw = s.get(\"client_reference_id\") or cd.get(\"phone\") or \"\"\n    phone = \"\".join(ch for ch in str(phone_raw) if ch.isdigit())\n    full_name = (cd.get(\"name\") or \"\").strip()\n    first_name = full_name.split()[0].title() if full_name else None\n\n    paid_at = datetime.datetime.fromtimestamp(s.get(\"created\") or event[\"created\"], tz=datetime.timezone.utc)\n    paid_day_uk = paid_at.astimezone(UK).date()\n\n    # Start on the first working Monday of next month, with at least 7 days to onboard\n    y, m = next_month(paid_day_uk)\n    start = move(first_monday(y, m), DAY)\n    if (start - paid_day_uk).days < 7:\n        y, m = next_month(start)\n        start = move(first_monday(y, m), DAY)\n    end = start + datetime.timedelta(weeks=16) - DAY\n\n    moved = []\n    checkins = []\n    for w in range(16):\n        planned = start + datetime.timedelta(weeks=w, days=4)          # Friday of each week\n        actual = move(planned, -DAY)                                   # bank holiday -> working day before\n        if actual != planned:\n            moved.append(f\"Week {w + 1} check-in moved from {planned.strftime('%a %-d %b')} ({BANK_HOLIDAYS.get(planned.isoformat(), 'weekend')}) to {actual.strftime('%a %-d %b')}\")\n        checkins.append(actual.isoformat())\n\n    video_calls = []\n    for w in (3, 7, 11, 15):\n        planned = start + datetime.timedelta(weeks=w)                  # Monday of weeks 4, 8, 12, 16\n        actual = move(planned, DAY)                                    # bank holiday -> next working day\n        if actual != planned:\n            moved.append(f\"Week {w + 1} video call moved from {planned.strftime('%a %-d %b')} ({BANK_HOLIDAYS.get(planned.isoformat(), 'weekend')}) to {actual.strftime('%a %-d %b')}\")\n        video_calls.append(actual.isoformat())\n\n    out.append({\"json\": {\n        \"phone\": phone,\n        \"full_name\": full_name or None,\n        \"first_name\": first_name,\n        \"email\": (cd.get(\"email\") or \"\").strip().lower(),\n        \"stripe_session_id\": s.get(\"id\"),\n        \"amount_paid_pence\": s.get(\"amount_total\"),\n        \"paid_at\": paid_at.isoformat(),\n        \"programme_start\": start.isoformat(),\n        \"programme_end\": end.isoformat(),\n        \"start_pretty\": start.strftime(\"%A %-d %B %Y\"),\n        \"schedule\": {\"weekly_checkins\": checkins, \"video_calls\": video_calls},\n        \"schedule_changes\": moved,\n        \"intake_token\": secrets.token_urlsafe(16),\n    }})\n\nreturn out"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        224,
+        0
+      ],
+      "id": "3b018196-fe1a-42cc-870f-0e6e0bcb7b74",
+      "name": "Plan programme"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "insert into clients (phone, full_name, first_name, email, stripe_session_id, amount_paid_pence,\n                     paid_at, programme_start, programme_end, schedule, intake_token, status)\nvalues ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10::jsonb, $11, 'paid')\non conflict (phone) do update set\n  full_name = excluded.full_name, first_name = excluded.first_name, email = excluded.email,\n  stripe_session_id = excluded.stripe_session_id, amount_paid_pence = excluded.amount_paid_pence,\n  paid_at = excluded.paid_at, programme_start = excluded.programme_start,\n  programme_end = excluded.programme_end, schedule = excluded.schedule,\n  intake_token = excluded.intake_token, status = 'paid',\n  drive_folder_url = null, agreement_accepted_at = null, agreement_signed_name = null,\n  intake_completed_at = null, health_flag = null, kickoff_at = null,\n  brief_sent_at = null, reminder_sent_at = null\nwhere clients.stripe_session_id <> excluded.stripe_session_id\nreturning *;",
+        "options": {
+          "queryReplacement": "={{ [ $json.phone, $json.full_name, $json.first_name, $json.email, $json.stripe_session_id, $json.amount_paid_pence, $json.paid_at, $json.programme_start, $json.programme_end, JSON.stringify({ ...$json.schedule, changes: $json.schedule_changes }), $json.intake_token ] }}"
+        }
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.8,
+      "position": [
+        448,
+        0
+      ],
+      "id": "b88a02a3-c59b-4fdb-86c0-d3d85be7d50f",
+      "name": "Save client",
+      "credentials": {
+        "postgres": {
+          "id": "",
+          "name": "Postgres – Second Wind"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 4
+          },
+          "conditions": [
+            {
+              "id": "eb5dffd1-19d8-4c37-ac9d-c7a63a1e0bd3",
+              "leftValue": "={{ $json.phone }}",
+              "rightValue": "",
+              "operator": {
+                "type": "string",
+                "operation": "exists",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.filter",
+      "typeVersion": 2.4,
+      "position": [
+        672,
+        0
+      ],
+      "id": "ac9204b2-0b47-4d7f-8ab9-0e15efeeed91",
+      "name": "New client?"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "update leads set status = 'client' where phone = $1;",
+        "options": {
+          "queryReplacement": "={{ $('Save client').first().json.phone }}"
+        }
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.8,
+      "position": [
+        896,
+        0
+      ],
+      "id": "c9358f42-9afa-4588-a520-46dc65808f44",
+      "name": "Lead becomes client",
+      "credentials": {
+        "postgres": {
+          "id": "",
+          "name": "Postgres – Second Wind"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "create",
+        "base": {
+          "__rl": true,
+          "value": "YOUR_AIRTABLE_BASE_ID",
+          "mode": "list",
+          "cachedResultName": "Second Wind – Clients",
+          "cachedResultUrl": "https://airtable.com/YOUR_AIRTABLE_BASE_ID"
+        },
+        "table": {
+          "__rl": true,
+          "value": "YOUR_CLIENTS_TABLE_ID",
+          "mode": "list",
+          "cachedResultName": "Clients",
+          "cachedResultUrl": "https://airtable.com/YOUR_AIRTABLE_BASE_ID/YOUR_CLIENTS_TABLE_ID"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "Health flag": false,
+            "Name": "={{ $('Save client').first().json.full_name }}",
+            "Status": "=Paid",
+            "Email": "={{ $('Save client').first().json.email }}",
+            "Phone": "={{ '+' + $('Save client').first().json.phone }}",
+            "Programme start": "={{ $('Save client').first().json.programme_start }}",
+            "Programme end": "={{ $('Save client').first().json.programme_end }}",
+            "Paid": "={{ $('Save client').first().json.amount_paid_pence / 100 }}",
+            "Supabase ID": "={{ $('Save client').first().json.id }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "Name",
+              "displayName": "Name",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "Status",
+              "displayName": "Status",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "options",
+              "options": [
+                {
+                  "name": "Paid",
+                  "value": "Paid"
+                },
+                {
+                  "name": "Welcome sent",
+                  "value": "Welcome sent"
+                },
+                {
+                  "name": "Intake done ",
+                  "value": "Intake done "
+                },
+                {
+                  "name": "Kickoff booked",
+                  "value": "Kickoff booked"
+                },
+                {
+                  "name": " Ready",
+                  "value": " Ready"
+                }
+              ],
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "Email",
+              "displayName": "Email",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "Phone",
+              "displayName": "Phone",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "Programme start",
+              "displayName": "Programme start",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "dateTime",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "Programme end",
+              "displayName": "Programme end",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "dateTime",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "Paid",
+              "displayName": "Paid",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "number",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "Health flag",
+              "displayName": "Health flag",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "boolean",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "Kickoff call",
+              "displayName": "Kickoff call",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "dateTime",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "Client brief",
+              "displayName": "Client brief",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "Supabase ID",
+              "displayName": "Supabase ID",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "number",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "Session",
+              "displayName": "Session",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "array",
+              "readOnly": false,
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {
+          "typecast": true
+        }
+      },
+      "type": "n8n-nodes-base.airtable",
+      "typeVersion": 2.2,
+      "position": [
+        1120,
+        0
+      ],
+      "id": "e07f049a-1d56-4942-be64-98d666c9a260",
+      "name": "Add client to Airtable",
+      "credentials": {
+        "airtableTokenApi": {
+          "id": "",
+          "name": "Airtable – Second Wind"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "update clients set airtable_record_id = $1 where id = $2 returning *;",
+        "options": {
+          "queryReplacement": "={{ [ $json.id, $('Save client').first().json.id ] }}"
+        }
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.8,
+      "position": [
+        1344,
+        0
+      ],
+      "id": "87949fc8-5c71-4673-ba7a-cb3ef50fc3ca",
+      "name": "Save Airtable ID",
+      "credentials": {
+        "postgres": {
+          "id": "",
+          "name": "Postgres – Second Wind"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "language": "pythonNative",
+        "pythonCode": "import json\n\nout = []\nfor item in _items:\n    c = item[\"json\"]\n    s = c.get(\"schedule\") or {}\n    if isinstance(s, str):\n        s = json.loads(s)\n    changes = s.get(\"changes\") or []\n\n    def note_for(label):\n        for ch in changes:\n            if ch.startswith(label + \" moved\"):\n                return \"Moved\" + ch.split(\"moved\", 1)[1]\n        return \"\"\n\n    sessions = []\n    for i, d in enumerate(s.get(\"weekly_checkins\") or []):\n        label = f\"Week {i + 1} check-in\"\n        sessions.append({\"Session\": label, \"Date\": d, \"Type\": \"Check-in\", \"Note\": note_for(label)})\n    for i, d in enumerate(s.get(\"video_calls\") or []):\n        label = f\"Week {(i + 1) * 4} video call\"\n        sessions.append({\"Session\": label, \"Date\": d, \"Type\": \"Video call\", \"Note\": note_for(label)})\n\n    for row in sorted(sessions, key=lambda r: r[\"Date\"]):\n        row[\"client_record\"] = c[\"airtable_record_id\"]\n        out.append({\"json\": row})\n\nreturn out"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1568,
+        0
+      ],
+      "id": "d3381bbd-17dd-4bac-b569-bd59f05084a9",
+      "name": "Build sessions"
+    },
+    {
+      "parameters": {
+        "operation": "create",
+        "base": {
+          "__rl": true,
+          "value": "YOUR_AIRTABLE_BASE_ID",
+          "mode": "list",
+          "cachedResultName": "Second Wind – Clients",
+          "cachedResultUrl": "https://airtable.com/YOUR_AIRTABLE_BASE_ID"
+        },
+        "table": {
+          "__rl": true,
+          "value": "YOUR_SESSIONS_TABLE_ID",
+          "mode": "list",
+          "cachedResultName": "Sessions",
+          "cachedResultUrl": "https://airtable.com/YOUR_AIRTABLE_BASE_ID/YOUR_SESSIONS_TABLE_ID"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "Done": false,
+            "Session": "={{ $json.Session }}",
+            "Client": "={{ [ $json.client_record ] }}",
+            "Date": "={{ $json.Date }}",
+            "Type": "={{ $json.Type }}",
+            "Note": "={{ $json.Note }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "Session",
+              "displayName": "Session",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "Client",
+              "displayName": "Client",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "array",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "Date",
+              "displayName": "Date",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "dateTime",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "Type",
+              "displayName": "Type",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "options",
+              "options": [
+                {
+                  "name": "Check-in ",
+                  "value": "Check-in "
+                },
+                {
+                  "name": "Video call",
+                  "value": "Video call"
+                }
+              ],
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "Note",
+              "displayName": "Note",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "Done",
+              "displayName": "Done",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "boolean",
+              "readOnly": false,
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {
+          "typecast": true
+        }
+      },
+      "type": "n8n-nodes-base.airtable",
+      "typeVersion": 2.2,
+      "position": [
+        1792,
+        0
+      ],
+      "id": "e7477cf7-484f-42ef-9245-7311e7aa6178",
+      "name": "Add sessions",
+      "retryOnFail": true,
+      "maxTries": 5,
+      "credentials": {
+        "airtableTokenApi": {
+          "id": "",
+          "name": "Airtable – Second Wind"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "sendTo": "={{ $('Save client').first().json.email }}",
+        "subject": "=Welcome to Strong Again, {{ $('Save client').first().json.first_name }}! Your next steps 💪",
+        "message": "=<div style=\"font-family:Arial,sans-serif;max-width:560px;color:#13232f;line-height:1.6\">\n<p>Hi {{ $('Save client').first().json.first_name }},</p>\n<p><b>Welcome to Strong Again!</b> I'm so pleased you're joining. Here's everything you need for the first few weeks.</p>\n\n<h3 style=\"color:#1f4e5a;margin-bottom:4px\">Your programme</h3>\n<p style=\"margin-top:0\">\nStarts: <b>{{ $('Plan programme').first().json.start_pretty }}</b><br>\nEnds: <b>{{ DateTime.fromISO($('Plan programme').first().json.programme_end).toFormat('cccc d LLLL yyyy') }}</b><br>\nWeekly check-ins: every Friday<br>\n1:1 video calls with me: every 4 weeks\n</p>\n{{ ($('Plan programme').first().json.schedule_changes || []).length ? '<p><b>Bank holiday changes:</b></p><ul>' + $('Plan programme').first().json.schedule_changes.map(c => '<li>' + c + '</li>').join('') + '</ul>' : '' }}\n\n<h3 style=\"color:#1f4e5a;margin-bottom:4px\">Your next step (about 10 minutes)</h3>\n<p style=\"margin-top:0\">Please fill in your welcome form: your goals, a short health check, and our coaching agreement. Once it's done, you'll get a link to book your kickoff call with me.</p>\n<p><a href=\"https://your-n8n-domain.example.com/form/second-wind-intake?token={{ $('Save client').first().json.intake_token }}\" style=\"background:#e0913a;color:#fff;padding:12px 22px;border-radius:999px;text-decoration:none;font-weight:bold\">Fill in my welcome form</a></p>\n\n<p>Any questions at all, just reply to this email.</p>\n<p>Claire<br><span style=\"color:#5b6b75\">Claire Bennett · Second Wind Coaching</span></p>\n<p style=\"font-size:12px;color:#8a979e\">How we look after your details: secondwindcoaching.co.uk/privacy</p>\n</div>",
+        "options": {
+          "appendAttribution": false,
+          "senderName": "Claire at Second Wind Coaching"
+        }
+      },
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.2,
+      "position": [
+        2016,
+        0
+      ],
+      "id": "6cca6e02-ba11-4baf-abe9-9245a7330fb0",
+      "name": "Send welcome email",
+      "executeOnce": true,
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "",
+          "name": "Gmail account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "update clients set status = 'welcome_sent' where id = $1 returning airtable_record_id;",
+        "options": {
+          "queryReplacement": "={{ $('Save client').first().json.id }}"
+        }
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.8,
+      "position": [
+        2240,
+        0
+      ],
+      "id": "d7668de4-8dd1-4b03-991d-3a4e9cf4b871",
+      "name": "Mark welcome sent",
+      "executeOnce": true,
+      "credentials": {
+        "postgres": {
+          "id": "",
+          "name": "Postgres – Second Wind"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "update",
+        "base": {
+          "__rl": true,
+          "value": "YOUR_AIRTABLE_BASE_ID",
+          "mode": "list",
+          "cachedResultName": "Second Wind – Clients",
+          "cachedResultUrl": "https://airtable.com/YOUR_AIRTABLE_BASE_ID"
+        },
+        "table": {
+          "__rl": true,
+          "value": "YOUR_CLIENTS_TABLE_ID",
+          "mode": "list",
+          "cachedResultName": "Clients",
+          "cachedResultUrl": "https://airtable.com/YOUR_AIRTABLE_BASE_ID/YOUR_CLIENTS_TABLE_ID"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "id": "={{ $json.airtable_record_id }}",
+            "Status": "Welcome sent"
+          },
+          "matchingColumns": [
+            "id"
+          ],
+          "schema": [
+            {
+              "id": "id",
+              "displayName": "id",
+              "required": false,
+              "defaultMatch": true,
+              "display": true,
+              "type": "string",
+              "readOnly": true,
+              "removed": false
+            },
+            {
+              "id": "Name",
+              "displayName": "Name",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": true
+            },
+            {
+              "id": "Status",
+              "displayName": "Status",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "options",
+              "options": [
+                {
+                  "name": "Paid",
+                  "value": "Paid"
+                },
+                {
+                  "name": "Welcome sent",
+                  "value": "Welcome sent"
+                },
+                {
+                  "name": "Intake done ",
+                  "value": "Intake done "
+                },
+                {
+                  "name": "Kickoff booked",
+                  "value": "Kickoff booked"
+                },
+                {
+                  "name": " Ready",
+                  "value": " Ready"
+                }
+              ],
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "Email",
+              "displayName": "Email",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": true
+            },
+            {
+              "id": "Phone",
+              "displayName": "Phone",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": true
+            },
+            {
+              "id": "Programme start",
+              "displayName": "Programme start",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "dateTime",
+              "readOnly": false,
+              "removed": true
+            },
+            {
+              "id": "Programme end",
+              "displayName": "Programme end",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "dateTime",
+              "readOnly": false,
+              "removed": true
+            },
+            {
+              "id": "Paid",
+              "displayName": "Paid",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "number",
+              "readOnly": false,
+              "removed": true
+            },
+            {
+              "id": "Health flag",
+              "displayName": "Health flag",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "boolean",
+              "readOnly": false,
+              "removed": true
+            },
+            {
+              "id": "Kickoff call",
+              "displayName": "Kickoff call",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "dateTime",
+              "readOnly": false,
+              "removed": true
+            },
+            {
+              "id": "Client brief",
+              "displayName": "Client brief",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": true
+            },
+            {
+              "id": "Supabase ID",
+              "displayName": "Supabase ID",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "number",
+              "readOnly": false,
+              "removed": true
+            },
+            {
+              "id": "Session",
+              "displayName": "Session",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "array",
+              "readOnly": false,
+              "removed": true
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {
+          "typecast": true
+        }
+      },
+      "type": "n8n-nodes-base.airtable",
+      "typeVersion": 2.2,
+      "position": [
+        2464,
+        0
+      ],
+      "id": "083a1aa7-9f9a-4c36-a8a5-17803c463b14",
+      "name": "Airtable: Welcome sent",
+      "executeOnce": true,
+      "credentials": {
+        "airtableTokenApi": {
+          "id": "",
+          "name": "Airtable – Second Wind"
+        }
+      }
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Payment received": {
+      "main": [
+        [
+          {
+            "node": "Plan programme",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Plan programme": {
+      "main": [
+        [
+          {
+            "node": "Save client",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Save client": {
+      "main": [
+        [
+          {
+            "node": "New client?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "New client?": {
+      "main": [
+        [
+          {
+            "node": "Lead becomes client",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Lead becomes client": {
+      "main": [
+        [
+          {
+            "node": "Add client to Airtable",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Add client to Airtable": {
+      "main": [
+        [
+          {
+            "node": "Save Airtable ID",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Save Airtable ID": {
+      "main": [
+        [
+          {
+            "node": "Build sessions",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build sessions": {
+      "main": [
+        [
+          {
+            "node": "Add sessions",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Add sessions": {
+      "main": [
+        [
+          {
+            "node": "Send welcome email",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send welcome email": {
+      "main": [
+        [
+          {
+            "node": "Mark welcome sent",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Mark welcome sent": {
+      "main": [
+        [
+          {
+            "node": "Airtable: Welcome sent",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate"
+  },
+  "nodeGroups": [],
+  "tags": []
+}
